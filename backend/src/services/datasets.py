@@ -2,9 +2,10 @@ import hashlib
 import json
 
 from src.database import pool
+from src.domain import blind
 from src.domain.contract import MIN_ROWS, normalize
 from src.errors import Problem
-from src.models import audit, datasets
+from src.models import audit, datasets, blind as blind_model
 
 
 def prepare(data):
@@ -34,9 +35,15 @@ def ingest(data, actor_id):
 def detail(dataset_id):
     with pool.connection() as conn:
         record = datasets.retrieve(conn, dataset_id)
-    if record is None:
-        raise Problem(404, "dataset_missing", "Observation batch was not found.")
-    return {**record, "preview": record["rows"][:5]}
+        if record is None:
+            raise Problem(404, "dataset_missing", "Observation batch was not found.")
+        # 盲测原始角度在成绩公开前不对外提供。
+        concealed = blind_model.sealed_holdout_cycles(conn, dataset_id)
+    if concealed:
+        visible_rows = blind.redact_rows(record["rows"], concealed)
+        record = {**record, "rows": visible_rows}
+        return {**record, "preview": visible_rows[:5], "concealed_cycles": concealed}
+    return {**record, "preview": record["rows"][:5], "concealed_cycles": []}
 
 
 def list_batches(limit, offset):

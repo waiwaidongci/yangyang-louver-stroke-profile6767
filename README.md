@@ -55,6 +55,21 @@ curl --fail http://127.0.0.1:18331/api/auth/login \
 
 对照容量 0 和 5，测试删除中间帧时的失败路径，并核对异常清单没有同次行程的交叉回放区间。
 
+## 换窗长成组盲测
+
+换窗长（`window_samples`）前先做**成组盲测**：同组各窗长用同一批盲测行程（holdout），封存期盲测行程的原始角度不对外提供，也不参与拟合参考窗。组绑定一个观测批次，初始为 `sealed`，首份成绩公开后转 `unsealed`。
+
+1. 分析员 `POST /api/blind-groups` 提交 `dataset_id` 与组名，系统按固定种子确定性切出第 0 批盲测行程（与算法历史 holdout 抽样 `permuted[::5]` 完全一致），后续批沿同一置换跨步滚动、彼此行程互不相交。
+2. `POST /api/blind-groups/windows` 登记窗长（5–8）。封存期所有登记挂在第 0 批，即“同组各窗长同一批行程”；重复登记相同窗长幂等复用，不新增。
+3. 后台 worker 按登记时冻结的窗长与行程批计算；租约过期后续跑沿用原行程和原窗长，三次租约失败才置 `failed`。
+4. 封存期 `GET /api/blind-groups/{id}` 与 `GET /api/louver-motion-samples/{id}` 只暴露状态，不暴露成绩报告，盲测行程的 `angle_deg` 脱敏为 `null`（见 `concealed_cycles`）。
+5. 至少一份成绩成功后，分析员 `POST /api/blind-groups/{id}/unseal` 公开首份结果：组解封，该批行程转为已公开；已登记窗长仍用原批行程由 worker 补齐成绩。
+6. 解封后加报的窗长另用**未公开过的行程**：系统自动选与所有既有批次行程互斥的新批。行程批身份由行程集合决定，换批号但行程相同仍算原批（数据库按集合指纹去重）。
+7. 公开（unseal）与加报（register）并发时，服务在同一事务内 `SELECT ... FOR UPDATE` 锁住组行，按入账先后串行处理，相同窗长先入账者胜出。
+8. 审核员 `GET /api/blind-groups/{id}/release` 组级签发：仅当同组成绩**齐全**（无 queued/running/failed）且每个窗长的 `holdout_p90_profile_distance` 均 ≤ 0.40（原门槛）才放行，否则分别返回 `blind_group_incomplete` 或 `gate_not_met`。
+
+盲测相关审计动作：`blind_group.created`、`blind_registration.queued|reused|succeeded|failed`、`stroke_batch.added`、`blind_group.unsealed`、`blind_group.released`。普通 `/api/runs` 工作流保持不变，算法在未显式指定 holdout 时沿用原抽样。
+
 ## 观测与算法
 
 每行均需提供批次内唯一的 `id`。范围、参数默认值和错误由 `/api/workflow` 与 API 共同约束。

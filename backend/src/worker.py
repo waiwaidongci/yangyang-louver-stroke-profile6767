@@ -11,6 +11,7 @@ from psycopg_pool import PoolTimeout
 
 from src.cache import WAKE_LIST, client
 from src.database import pool
+from src.services import blind as blind_compute
 from src.services.compute import process_one
 
 
@@ -41,7 +42,8 @@ def main():
     try:
         while not stop.is_set():
             try:
-                processed = process_one()
+                # 盲测登记与普通作业共用同一 worker，各自维护独立租约与重试。
+                processed = blind_compute.process_one() or process_one()
                 tick()
                 if not processed:
                     idle()

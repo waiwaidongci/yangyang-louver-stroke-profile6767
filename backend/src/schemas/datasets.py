@@ -23,3 +23,4 @@ class DatasetItem(BaseModel):
 
 class DatasetDetail(DatasetItem):
     preview: list[dict[str, Any]]
+    concealed_cycles: list[str] = []

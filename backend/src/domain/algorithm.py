@@ -46,15 +46,23 @@ def extract(rows, width):
     return windows, shapes, len(cycles)
 
 
-def evaluate(rows, params):
+def evaluate(rows, params, holdout_cycles=None):
     width = params.window_samples
     windows, shapes, cycle_count = extract(rows, width)
     if cycle_count < 4 or np.count_nonzero(np.ptp(shapes, axis=1) > 1e-8) < 4:
         raise ValueError("Capture at least four independent strokes with changing angles.")
     cycles = np.asarray([window.cycle for window in windows])
     ordered = sorted(set(cycles))
-    permuted = np.random.default_rng(SEED).permutation(ordered)
-    holdout = np.isin(cycles, permuted[::5])
+    if holdout_cycles is None:
+        # 历史行为：整次行程离线留出，抽样由固定种子决定。
+        permuted = np.random.default_rng(SEED).permutation(ordered)
+        holdout_set = set(permuted[::5])
+    else:
+        holdout_set = set(holdout_cycles)
+        unknown = holdout_set.difference(ordered)
+        if unknown or not holdout_set:
+            raise ValueError("Blind holdout must be a non-empty subset of the captured strokes.")
+    holdout = np.isin(cycles, list(holdout_set))
     eligible = np.flatnonzero(~holdout)
     refs = eligible[np.linspace(0, len(eligible) - 1, min(len(eligible), REFERENCE_LIMIT), dtype=int)]
     if len(set(cycles[refs])) < 2 or not np.any(holdout):
@@ -93,6 +101,7 @@ def evaluate(rows, params):
         "diagnostics": {
             "seed": SEED, "cycles": cycle_count, "fitting_reference_windows": len(refs),
             "trusted_reference_windows": int(trusted.sum()), "holdout_windows": int(holdout.sum()), "window_samples": width,
+            "holdout_cycles": sorted(holdout_set),
             "review_cutoff": number(cutoff), "distance": "z_normalized_euclidean_per_sqrt_window",
         },
         "records": records,

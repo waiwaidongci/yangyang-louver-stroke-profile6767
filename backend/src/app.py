@@ -13,7 +13,7 @@ from src.enums import Role
 from src.errors import configure_errors
 from src.middleware import limit_body, request_context
 from src.models import audit
-from src.routes import auth, datasets, reviews, runs
+from src.routes import auth, blind, datasets, reviews, runs
 from src.security import require
 
 
@@ -39,7 +39,7 @@ app = FastAPI(title=contract.TITLE, description=contract.WORKFLOW, version="1.0.
 configure_errors(app)
 app.middleware("http")(limit_body)
 app.middleware("http")(request_context)
-for router in (auth.router, datasets.router, runs.router, reviews.router):
+for router in (auth.router, datasets.router, runs.router, reviews.router, blind.router):
     app.include_router(router, prefix="/api")
 
 
@@ -60,6 +60,19 @@ def workflow():
         "observation": contract.Observation.model_json_schema(),
         "parameters": contract.Parameters.model_json_schema(),
         "handoff_rule": contract.RULE, "handoff_route": "/api/runs/{run_id}/release/louver-stroke-replays",
+        "blind_trial": {
+            "resource": "/api/blind-groups",
+            "rule": "同组各窗长共用同一批盲测行程；封存期原始角度不对外、盲测行程不参与拟合；"
+                    "首份成绩公开（unseal）后已登记窗长沿用原批补齐，加报窗长另用未公开过的行程；"
+                    "同组成绩齐全且 holdout_p90_profile_distance <= 0.40 才可签发。",
+            "routes": {
+                "create_group": "POST /api/blind-groups",
+                "register_window": "POST /api/blind-groups/windows",
+                "unseal": "POST /api/blind-groups/{group_id}/unseal",
+                "group_detail": "GET /api/blind-groups/{group_id}",
+                "release": "GET /api/blind-groups/{group_id}/release",
+            },
+        },
     }
 
 
